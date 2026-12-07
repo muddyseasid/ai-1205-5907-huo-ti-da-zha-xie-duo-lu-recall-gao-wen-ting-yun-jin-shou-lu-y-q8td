@@ -76,6 +76,10 @@ class LakeBm25Index:
         self._avg_dl = (total_len / len(self._ponds)) if self._ponds else 0.0
         return len(self._ponds)
 
+    def list_ponds(self) -> tuple[CrabPondProfile, ...]:
+        """Return the indexed pond catalog in insertion order."""
+        return tuple(self._ponds)
+
     def _idf(self, term: str) -> float:
         n_docs = len(self._ponds)
         df = self._df.get(term, 0)

@@ -7,6 +7,16 @@
   "max_live_transit_hours": 36.0,
   "dead_crab_claim_threshold": 0.035,
   "circuit_open": false,
+  "circuit_open_routes": [],
+  "route_circuit": {
+    "enabled": true,
+    "min_route_shipments": 30,
+    "min_hard_claims": 5,
+    "prior_strength": 40.0,
+    "wilson_confidence": 0.95,
+    "severe_rate_multiplier": 2.0,
+    "min_global_shipments": 200
+  },
   "active_lakes": [
     "阳澄湖",
     "固城湖",
@@ -93,7 +103,7 @@
       "priority": 95,
       "verdict": "BLOCK",
       "block_reason": "CIRCUIT_BREAKER_BLOCK",
-      "description": "死蟹理赔率越线触发全局履约熔断"
+      "description": "死蟹理赔率越线触发熔断；circuit_open 为全局开关，circuit_open_routes 仅停受影响的湖区->城市线路"
     },
     {
       "rule_id": "P7_QUOTA_SHORTFALL",

@@ -42,6 +42,7 @@ class PolicyUpdateCommand:
     min_oxygen_mg_l: float | None = None
     dead_crab_claim_threshold: float | None = None
     circuit_open: bool | None = None
+    circuit_open_routes: tuple[str, ...] | None = None
     note: str = "policy_update"
 
 

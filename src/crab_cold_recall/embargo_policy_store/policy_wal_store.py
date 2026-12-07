@@ -36,6 +36,8 @@ def compute_policy_config_hash(revision: int, payload: dict[str, Any]) -> str:
         "max_live_transit_hours": float(payload.get("max_live_transit_hours", 36.0)),
         "dead_crab_claim_threshold": float(payload.get("dead_crab_claim_threshold", 0.035)),
         "circuit_open": bool(payload.get("circuit_open", False)),
+        "circuit_open_routes": sorted(str(r) for r in payload.get("circuit_open_routes", ())),
+        "route_circuit": dict(sorted(dict(payload.get("route_circuit", {})).items())),
         "blocked_lakes": sorted(str(x) for x in payload.get("blocked_lakes", [])),
         "embargo_cities": sorted(
             payload.get("embargo_cities", []),
@@ -198,7 +200,15 @@ class PolicyWalStore:
                 next_payload["dead_crab_claim_threshold"] = float(cmd.dead_crab_claim_threshold)
             if cmd.circuit_open is not None:
                 next_payload["circuit_open"] = bool(cmd.circuit_open)
+            if cmd.circuit_open_routes is not None:
+                next_payload["circuit_open_routes"] = sorted(
+                    {str(route).strip() for route in cmd.circuit_open_routes if str(route).strip()}
+                )
 
+            breaker_active = bool(
+                next_payload.get("circuit_open", False)
+                or next_payload.get("circuit_open_routes", ())
+            )
             new_hash = compute_policy_config_hash(next_rev, next_payload)
             now = _utc_now()
             conn.execute(
@@ -211,7 +221,7 @@ class PolicyWalStore:
                     next_rev,
                     new_hash,
                     json.dumps(next_payload, ensure_ascii=False),
-                    "CIRCUIT_OPEN" if next_payload.get("circuit_open") else "ACTIVE",
+                    "CIRCUIT_OPEN" if breaker_active else "ACTIVE",
                     now,
                     cmd.note,
                 ),
@@ -227,7 +237,7 @@ class PolicyWalStore:
             snapshot = EmbargoPolicySnapshot(
                 revision=next_rev,
                 config_hash=new_hash,
-                status="CIRCUIT_OPEN" if next_payload.get("circuit_open") else "ACTIVE",
+                status="CIRCUIT_OPEN" if breaker_active else "ACTIVE",
                 created_at_utc=now,
                 note=cmd.note,
                 payload=next_payload,

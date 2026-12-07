@@ -7,7 +7,6 @@ from typing import Any
 
 from crab_cold_recall.heatwave_embargo_gate.contracts import BlockOrder
 
-
 @dataclass(frozen=True)
 class FusionConfig:
     """Calibration, IPS debiasing, Softmax, and Free-Energy OOD hyperparameters."""
@@ -104,6 +103,7 @@ class FusionOutcome:
     block_orders: tuple[BlockOrder, ...]
     fallback_action: str = ""
     warnings: tuple[str, ...] = field(default_factory=tuple)
+    remedy: dict[str, Any] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize fusion outcome for ledger persistence and API response."""
@@ -119,4 +119,5 @@ class FusionOutcome:
             "block_orders": [bo.to_dict() for bo in self.block_orders],
             "fallback_action": self.fallback_action,
             "warnings": list(self.warnings),
+            "remedy": self.remedy,
         }

@@ -1,0 +1,57 @@
+[
+  {
+    "case_id": "CLAIM-HOT-XH-SH-01",
+    "description": "兴化->上海线路理赔率 7%（14/200），样本充足且收缩后仍越线，应触发线路熔断",
+    "lake_origin": "兴化",
+    "dest_city": "上海",
+    "claim_count": 14,
+    "shipment_count": 200,
+    "occurred_at_utc": "2026-09-13T20:00:00Z",
+    "expect_trip": true,
+    "expect_decision": "OPEN_SHRUNK_RATE"
+  },
+  {
+    "case_id": "CLAIM-NOISY-HZ-HZ-02",
+    "description": "洪泽湖->杭州仅 5 单 2 理赔（40%），样本过少，单独判断会误停，收缩+最小样本门控后不应熔断",
+    "lake_origin": "洪泽湖",
+    "dest_city": "杭州",
+    "claim_count": 2,
+    "shipment_count": 5,
+    "occurred_at_utc": "2026-09-13T21:00:00Z",
+    "expect_trip": false,
+    "expect_decision": "CLOSED_SMALL_SAMPLE"
+  },
+  {
+    "case_id": "CLAIM-HEALTHY-YCH-SH-03",
+    "description": "阳澄湖->上海健康短途线路理赔率 0.5%（1/200），熔断后仍应照常可发",
+    "lake_origin": "阳澄湖",
+    "dest_city": "上海",
+    "claim_count": 1,
+    "shipment_count": 200,
+    "occurred_at_utc": "2026-09-13T18:00:00Z",
+    "expect_trip": false,
+    "expect_decision": "CLOSED_BELOW_THRESHOLD"
+  },
+  {
+    "case_id": "CLAIM-SEVERE-GY-CQ-04",
+    "description": "高邮湖->重庆 24 单 8 理赔（33%），Wilson 下界仍远超阈值，硬证据车道应立即熔断且不被全量池化冲淡",
+    "lake_origin": "高邮湖",
+    "dest_city": "重庆",
+    "claim_count": 8,
+    "shipment_count": 24,
+    "occurred_at_utc": "2026-09-13T22:00:00Z",
+    "expect_trip": true,
+    "expect_decision": "OPEN_HARD_EVIDENCE"
+  },
+  {
+    "case_id": "CLAIM-HEALTHY-GCH-NJ-05",
+    "description": "固城湖->南京短途线路理赔率 1.7%（2/120），低于阈值，保持可发",
+    "lake_origin": "固城湖",
+    "dest_city": "南京",
+    "claim_count": 2,
+    "shipment_count": 120,
+    "occurred_at_utc": "2026-09-13T19:00:00Z",
+    "expect_trip": false,
+    "expect_decision": "CLOSED_BELOW_THRESHOLD"
+  }
+]

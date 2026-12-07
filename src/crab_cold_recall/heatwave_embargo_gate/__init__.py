@@ -6,6 +6,8 @@ from crab_cold_recall.heatwave_embargo_gate.contracts import (
     EmbargoEvaluation,
     EmbargoRuleSpec,
     GateBatchOutcome,
+    build_route_key,
+    parse_route_key,
 )
 from crab_cold_recall.heatwave_embargo_gate.service import HeatwaveEmbargoGateService
 
@@ -16,4 +18,6 @@ __all__ = [
     "EmbargoRuleSpec",
     "GateBatchOutcome",
     "HeatwaveEmbargoGateService",
+    "build_route_key",
+    "parse_route_key",
 ]

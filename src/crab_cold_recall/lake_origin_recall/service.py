@@ -75,6 +75,10 @@ class LakeOriginRecallService:
             "blocked_lakes": list(self._binding.blocked_lakes),
         }
 
+    def list_indexed_ponds(self) -> tuple[CrabPondProfile, ...]:
+        """Return the full indexed pond catalog (used by recovery alternative search)."""
+        return tuple(self._index.list_ponds())
+
     def recall(
         self,
         intent: CrabQueryIntent,

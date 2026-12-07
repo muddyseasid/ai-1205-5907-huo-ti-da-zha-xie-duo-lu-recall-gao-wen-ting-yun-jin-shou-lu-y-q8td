@@ -6,6 +6,22 @@ from dataclasses import dataclass, field
 from typing import Any
 
 
+def build_route_key(lake_origin: str, dest_city: str) -> str:
+    """Build the stable fulfillment-lane key ``<湖区>-><目的城市>``.
+
+    A lane is the smallest unit the dead-crab claim circuit breaker acts on:
+    claim risk is aggregated per ``(lake_origin, dest_city)`` and only ponds
+    travelling that exact lane are held when the route breaker opens.
+    """
+    return f"{str(lake_origin).strip()}->{str(dest_city).strip()}"
+
+
+def parse_route_key(route_key: str) -> tuple[str, str]:
+    """Inverse of :func:`build_route_key`."""
+    lake_origin, _, dest_city = str(route_key).partition("->")
+    return lake_origin.strip(), dest_city.strip()
+
+
 @dataclass(frozen=True)
 class EmbargoRuleSpec:
     """Explicitly prioritized embargo evaluation rule."""
@@ -68,6 +84,8 @@ class BlockOrder:
     transit_hours: float
     config_hash: str
     created_at_utc: str
+    route_key: str = ""
+    circuit_scope: str = "NONE"
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize block order for ledger storage and API response."""
@@ -86,6 +104,8 @@ class BlockOrder:
             "transit_hours": round(self.transit_hours, 2),
             "config_hash": self.config_hash,
             "created_at_utc": self.created_at_utc,
+            "route_key": self.route_key,
+            "circuit_scope": self.circuit_scope,
         }
 
 

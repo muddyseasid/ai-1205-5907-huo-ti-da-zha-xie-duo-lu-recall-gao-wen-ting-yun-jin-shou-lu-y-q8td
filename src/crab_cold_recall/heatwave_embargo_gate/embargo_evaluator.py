@@ -13,6 +13,7 @@ from crab_cold_recall.heatwave_embargo_gate.contracts import (
     EmbargoEvaluation,
     EmbargoRuleSpec,
     GateBatchOutcome,
+    build_route_key,
 )
 from crab_cold_recall.lake_origin_recall.contracts import CrabPondProfile
 
@@ -79,6 +80,17 @@ def evaluate_pond_against_policy(
     min_oxygen_mg_l = float(policy.get("min_oxygen_mg_l", 5.0))
     max_transit_hours = float(policy.get("max_live_transit_hours", 36.0))
     circuit_open = bool(policy.get("circuit_open", False))
+    open_circuit_routes = {
+        str(route).strip()
+        for route in (policy.get("circuit_open_routes", ()) or ())
+        if str(route).strip()
+    }
+
+    route_key = build_route_key(pond.lake_origin, intent.dest_city)
+    route_circuit_open = route_key in open_circuit_routes
+    # GLOBAL switch blocks every lane; a route-scoped list entry blocks only
+    # the matching ``<湖区>-><城市>`` lane so healthy short-haul routes keep shipping.
+    circuit_scope = "GLOBAL" if circuit_open else ("ROUTE" if route_circuit_open else "NONE")
 
     city_temps: dict[str, float] = {
         str(k): float(v) for k, v in dict(policy.get("city_ambient_temps_c", {})).items()
@@ -112,7 +124,7 @@ def evaluate_pond_against_policy(
 
     if in_heatwave_window or ambient_temp_c >= heatwave_temp_c:
         _add_rule("P1_EXTREME_HEATWAVE", 100, "BLOCK", "OVERHEAT_EMBARGO")
-    if circuit_open:
+    if circuit_open or route_circuit_open:
         _add_rule("P5_CIRCUIT_BREAKER_HOLD", 95, "BLOCK", "CIRCUIT_BREAKER_BLOCK")
     if pond.dissolved_oxygen_mg_l < min_oxygen_mg_l:
         _add_rule("P2_OXYGEN_DEFICIT", 90, "BLOCK", "OXYGEN_STARVATION_BLOCK")
@@ -180,6 +192,8 @@ def evaluate_pond_against_policy(
         transit_hours=transit_hours,
         config_hash=config_hash,
         created_at_utc=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        route_key=route_key,
+        circuit_scope=circuit_scope,
     )
     return eval_record, block_order
 

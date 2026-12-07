@@ -16,6 +16,7 @@ from crab_cold_recall.cli import (
     execute_recall_pipeline,
 )
 from crab_cold_recall.core.crab_wal_db import OptimisticLockConflictError
+from crab_cold_recall.core.time_utils import InvalidEvaluationTimeError
 from crab_cold_recall.embargo_policy_store.contracts import (
     PolicyRollbackCommand,
     PolicyUpdateCommand,
@@ -28,6 +29,10 @@ ROUTE_TABLE: tuple[dict[str, str], ...] = (
     {"method": "POST", "path": "/api/v1/crab/embargo/update", "summary": "WAL optimistic embargo update"},
     {"method": "POST", "path": "/api/v1/crab/embargo/rollback", "summary": "WAL optimistic embargo rollback"},
     {"method": "GET", "path": "/api/v1/crab/ledger/recent", "summary": "Recent recall & block-order ledger"},
+    {"method": "POST", "path": "/api/v1/crab/claims/report", "summary": "Ingest per-lane dead-crab claim samples"},
+    {"method": "POST", "path": "/api/v1/crab/claim-circuit/evaluate", "summary": "Assess lane claim risk and publish route breaker"},
+    {"method": "GET", "path": "/api/v1/crab/claim-circuit/status", "summary": "Current route circuit states and risk assessments"},
+    {"method": "POST", "path": "/api/v1/crab/claim-circuit/reset", "summary": "Close route circuit entries and clear lane aggregates"},
 )
 
 
@@ -102,6 +107,17 @@ class CrabRecallHttpHandler(BaseHTTPRequestHandler):
             )
             return
 
+        if parsed.path == "/api/v1/crab/claim-circuit/status":
+            try:
+                dest_city = parse_qs(parsed.query).get("dest_city", [""])[0] or None
+                self._send_json(
+                    HTTPStatus.OK,
+                    self.runtime.claim_breaker.status_snapshot(dest_city=dest_city),
+                )
+            except (TypeError, ValueError) as exc:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+            return
+
         self._send_json(HTTPStatus.NOT_FOUND, {"error": f"Unknown route: {parsed.path}"})
 
     def do_POST(self) -> None:  # noqa: N802
@@ -115,20 +131,146 @@ class CrabRecallHttpHandler(BaseHTTPRequestHandler):
         if parsed.path == "/api/v1/crab/recall":
             query_text = str(body.get("query", ""))
             dest_city = str(body.get("dest_city", "上海"))
-            requested_boxes = int(body.get("requested_boxes", 1))
-            eval_time_utc = str(body.get("eval_time_utc", ""))
             trace_id = str(body.get("trace_id", ""))
-            top_k = int(body.get("top_k", 10))
-            result = execute_recall_pipeline(
-                runtime=self.runtime,
-                query_text=query_text,
-                dest_city=dest_city,
-                requested_boxes=requested_boxes,
-                eval_time_utc=eval_time_utc,
-                trace_id=trace_id,
-                top_k=top_k,
-            )
+            eval_time_utc = str(body.get("eval_time_utc", ""))
+            try:
+                requested_boxes = int(body.get("requested_boxes", 1))
+                top_k = int(body.get("top_k", 10))
+            except (TypeError, ValueError) as exc:
+                self._send_json(
+                    HTTPStatus.BAD_REQUEST,
+                    {"error": f"Invalid integer parameter: {exc}", "error_code": "INVALID_REQUEST_PARAM"},
+                )
+                return
+            try:
+                result = execute_recall_pipeline(
+                    runtime=self.runtime,
+                    query_text=query_text,
+                    dest_city=dest_city,
+                    requested_boxes=requested_boxes,
+                    eval_time_utc=eval_time_utc,
+                    trace_id=trace_id,
+                    top_k=top_k,
+                )
+            except InvalidEvaluationTimeError as exc:
+                # Stable, window-independent error contract for bad eval time.
+                self._send_json(
+                    HTTPStatus.BAD_REQUEST,
+                    {
+                        "error": str(exc),
+                        "error_code": exc.error_code,
+                        "field": exc.field_name,
+                        "raw_value": exc.raw_value,
+                    },
+                )
+                return
+            except (TypeError, ValueError) as exc:
+                self._send_json(
+                    HTTPStatus.BAD_REQUEST,
+                    {"error": str(exc), "error_code": "BAD_RECALL_REQUEST"},
+                )
+                return
             self._send_json(HTTPStatus.OK, result)
+            return
+
+        if parsed.path == "/api/v1/crab/claims/report":
+            try:
+                raw_samples = body.get("samples")
+                if raw_samples is None:
+                    raw_samples = [body]
+                if isinstance(raw_samples, dict):
+                    raw_samples = [raw_samples]
+                if not isinstance(raw_samples, list):
+                    raise ValueError("Field 'samples' must be a list of claim sample objects")
+                samples = self.runtime.claim_breaker.add_samples(
+                    raw_samples,
+                    mode=str(body.get("mode", "add")),
+                )
+                self._send_json(
+                    HTTPStatus.OK,
+                    {
+                        "ingested_sample_count": len(raw_samples),
+                        "route_count": len(samples),
+                        "routes": [s.to_dict() for s in samples],
+                        "status": self.runtime.claim_breaker.status_snapshot(),
+                    },
+                )
+            except (TypeError, ValueError) as exc:
+                self._send_json(
+                    HTTPStatus.BAD_REQUEST,
+                    {"error": str(exc), "error_code": "INVALID_CLAIM_SAMPLE"},
+                )
+            return
+
+        if parsed.path == "/api/v1/crab/claim-circuit/evaluate":
+            try:
+                inline_samples = body.get("samples")
+                if inline_samples is not None:
+                    if isinstance(inline_samples, dict):
+                        inline_samples = [inline_samples]
+                    self.runtime.claim_breaker.add_samples(
+                        inline_samples,
+                        mode=str(body.get("sample_mode", "add")),
+                    )
+                expected_revision = body.get("expected_revision")
+                report = self.runtime.claim_breaker.evaluate_and_trip(
+                    expected_revision=int(expected_revision) if expected_revision is not None else None,
+                    auto_publish=bool(body.get("auto_trip", True)),
+                    as_of_utc=str(body.get("as_of_utc", "") or ""),
+                    note=str(body.get("note", "http_route_claim_evaluation")),
+                )
+                self._send_json(HTTPStatus.OK, report.to_dict())
+            except InvalidEvaluationTimeError as exc:
+                self._send_json(
+                    HTTPStatus.BAD_REQUEST,
+                    {
+                        "error": str(exc),
+                        "error_code": exc.error_code,
+                        "field": exc.field_name,
+                        "raw_value": exc.raw_value,
+                    },
+                )
+            except OptimisticLockConflictError as exc:
+                self._send_json(
+                    HTTPStatus.CONFLICT,
+                    {
+                        "error": str(exc),
+                        "error_code": "OPTIMISTIC_LOCK_CONFLICT",
+                        "expected_revision": exc.expected_revision,
+                        "actual_revision": exc.actual_revision,
+                    },
+                )
+            except (TypeError, ValueError) as exc:
+                self._send_json(
+                    HTTPStatus.BAD_REQUEST,
+                    {"error": str(exc), "error_code": "INVALID_CIRCUIT_REQUEST"},
+                )
+            return
+
+        if parsed.path == "/api/v1/crab/claim-circuit/reset":
+            try:
+                routes = body.get("routes", [])
+                if routes is None:
+                    routes = []
+                expected_revision = body.get("expected_revision")
+                payload = self.runtime.claim_breaker.reset_routes(
+                    routes=list(routes),
+                    expected_revision=int(expected_revision) if expected_revision is not None else None,
+                    note=str(body.get("note", "http_route_circuit_reset")),
+                )
+                self._send_json(HTTPStatus.OK, payload)
+            except OptimisticLockConflictError as exc:
+                self._send_json(
+                    HTTPStatus.CONFLICT,
+                    {
+                        "error": str(exc),
+                        "error_code": "OPTIMISTIC_LOCK_CONFLICT",
+                        "expected_revision": exc.expected_revision,
+                        "actual_revision": exc.actual_revision,
+                    },
+                )
+            except (TypeError, ValueError) as exc:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
             return
 
         if parsed.path == "/api/v1/crab/embargo/update":

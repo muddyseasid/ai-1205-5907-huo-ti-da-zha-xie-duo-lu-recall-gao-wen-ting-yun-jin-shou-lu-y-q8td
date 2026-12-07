@@ -88,6 +88,20 @@ class EmbargoPolicyService:
             receipt=receipt,
         )
 
+    def publish_route_circuit(
+        self,
+        open_routes: tuple[str, ...] | list[str],
+        expected_revision: int,
+        note: str = "route_dead_crab_claim_breaker",
+    ) -> PolicyBroadcastReceipt:
+        """Publish the full set of lane-scoped circuit-open routes and broadcast hash."""
+        cmd = PolicyUpdateCommand(
+            expected_revision=expected_revision,
+            circuit_open_routes=tuple(sorted({str(r).strip() for r in open_routes if str(r).strip()})),
+            note=note,
+        )
+        return self.update_embargo_policy(cmd)
+
     def _broadcast(self, snapshot: EmbargoPolicySnapshot) -> PolicyBroadcastReceipt:
         """Propagate revision and config_hash to M2, M4, and M7."""
         blocked_lakes = tuple(snapshot.payload.get("blocked_lakes", ()))
